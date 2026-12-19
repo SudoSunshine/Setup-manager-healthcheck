@@ -3,8 +3,7 @@
 Read-only health check for a Mac enrolled with Jamf Setup Manager.
 
 ![Status](https://img.shields.io/badge/status-beta-orange.svg)
-
-![Shell](https://img.shields.io/badge/shell-bash-yellow.svg)
+![hell](https://img.shields.io/badge/shell-bash-yellow.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Version](https://img.shields.io/badge/version-8.6.1-green.svg)
 ![macOS](https://img.shields.io/badge/macOS-13.5%2B-blue.svg)
