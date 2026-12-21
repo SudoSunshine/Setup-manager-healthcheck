@@ -2,11 +2,14 @@
 
 Read-only health check for a Mac enrolled with Jamf Setup Manager.
 
-![Status](https://img.shields.io/badge/status-beta-orange.svg)
-![hell](https://img.shields.io/badge/shell-bash-yellow.svg)
-![License](https://img.shields.io/badge/license-MIT-blue.svg)
+![Status](https://img.shields.io/badge/status-BETA-orange.svg)
 ![Version](https://img.shields.io/badge/version-8.6.1-green.svg)
-![macOS](https://img.shields.io/badge/macOS-13.5%2B-blue.svg)
+![License](https://img.shields.io/badge/license-MIT-blue.svg)
+![Shell](https://img.shields.io/badge/shell-bash-yellow.svg)
+![macOS](https://img.shields.io/badge/macOS-13.5+-blue.svg)
+![Jamf Pro](https://img.shields.io/badge/Jamf%20Pro-10.32+-orange.svg)
+
+> **BETA:** This script is under active development. Test it on a non-production Mac before relying on it.
 
 ## What it does
 
