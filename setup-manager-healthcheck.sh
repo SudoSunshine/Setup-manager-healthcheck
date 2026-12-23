@@ -2,46 +2,53 @@
 #
 # setup-manager-healthcheck.sh
 #
-# Author:  Ellie Romero (https://github.com/SudoSunshine)
-# Version: 8.6.1
+# Author:   Ellie Romero (https://github.com/SudoSunshine)
+# Version:  8.6.1
+# Updated:  2026-12-21
 #
-# Checks a Mac after Jamf Setup Manager enrollment: how long it took, what
-# failed, and the FileVault, login window, token and MDM state now.
-# It reads the Mac and writes one zip to the logged-in user's Desktop.
-# Section 1 holds the Jamf Pro parameters. Everything else is fixed.
+# Checks a Mac after Jamf Setup Manager enrollment: how long it took, what failed,
+# and the FileVault, login window, token and MDM state now. It reads the Mac and
+# writes one zip to the logged-in user's Desktop. Section 1 holds the Jamf Pro
+# parameters. Everything else is fixed.
 #
-# Jamf Pro: Scripts payload, Ongoing, Recurring Check-in, scoped to the
-#           "Setup Manager Done" smart group. Parameters, all optional:
-#           4  LAPS account names, comma-separated, e.g. localadmin,lapsadmin
-#           5  Getting Ready target in seconds (default 180)
-#           6  include logs in the zip: true or false (default true)
-#           7  show the completion dialog: true or false (default true)
+# Run:      Jamf Pro policy (script payload). Ongoing, Recurring Check-in, scoped to
+#           the "Setup Manager Done" smart group.
+# Requires: macOS with Jamf Setup Manager. Run as root for complete data.
 #
-# Output:   Open "Enrollment Summary.txt" first. "Enrollment Details.txt"
-#           has every check. sm_runs.csv has every run. Logs are in folders.
+# Parameters (all optional):
+#   $4  LAPS account names, comma-separated, e.g. localadmin,lapsadmin
+#   $5  Getting Ready target in seconds (default 180)
+#   $6  Include logs in the zip: true or false (default true)
+#   $7  Show the completion dialog: true or false (default true)
 #
-# Privacy:  the zip holds admin logs with host and account names. Use it on
-#           test Macs, or set OUTPUT_DIR to an admin-only folder. Webhook
-#           URLs and leftover script contents are never copied. Only the
-#           keys in JC_LOGIN_KEYS are copied from the Jamf Connect profile.
+# Output:   Open "Enrollment Summary.txt" first. "Enrollment Details.txt" has every
+#           check. sm_runs.csv has every run. Logs are in folders.
 #
-# Network:  contacts nothing. It only reads what is already on the Mac.
+# Privacy:  The zip holds admin logs with host and account names. Use it on test
+#           Macs, or set OUTPUT_DIR to an admin-only folder. Webhook URLs and leftover
+#           script contents are never copied. Only the keys in JC_LOGIN_KEYS are copied
+#           from the Jamf Connect profile.
 #
-# Exit:     0 bundle written (missing data is a warning), 2 could not create
-#           the staging or results folder, 130 interrupted.
+# Network:  Contacts nothing. It only reads what is already on the Mac.
+#
+# Exit codes:
+#   0    Bundle written (missing data is a warning)
+#   2    Could not create the staging or results folder
+#   130  Interrupted
+################################################################################
 
 set -uo pipefail
 export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
 umask 077
 
+# ============================================================================
+# 1. Settings
+# ============================================================================
 SCRIPT_VERSION="8.6.1"
 
-# =========================================================================
-# 1. JAMF PRO PARAMETERS
 #
 #    The only values set per policy, in the Scripts payload's Options tab.
 #    All are optional; each falls back to the default shown.
-# =========================================================================
 
 # Parameter 4: LAPS account names, comma-separated, e.g. localadmin,lapsadmin.
 #     These should not hold a secure token; the report says if one does.
@@ -65,14 +72,14 @@ ARCHIVE_LOGS="${6:-true}"
 SHOW_DIALOG="${7:-true}"
 [ "$SHOW_DIALOG" = "false" ] || SHOW_DIALOG="true"
 
-# =========================================================================
-# 2. FIXED SETTINGS
 #
 #    Paths, log predicates and thresholds the checks are built on. Nothing
 #    here is a per-policy choice: a value that needs to change is a change
 #    to the script, released as a new version. Parameters are in section 1.
-# =========================================================================
 
+# ============================================================================
+# 2. Fixed settings
+# ============================================================================
 # Where bundles go. Empty OUTPUT_DIR means the logged-in user's Desktop,
 #     or FALLBACK_DIR when nobody is logged in.
 OUTPUT_DIR=""
@@ -162,15 +169,12 @@ JAMFHELPER_BIN="/Library/Application Support/JAMF/bin/jamfHelper.app/Contents/Ma
 NOTIFY_ICON="/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/ToolbarInfo.icns"
 NOTIFY_TITLE="Setup Manager Metrics"
 
-# =========================================================================
-# END OF SETTINGS. Everything below is script logic.
-# =========================================================================
 
-# =========================================================================
-# 3. STATE
-# =========================================================================
 #
 
+# ============================================================================
+# 3. STATE
+# ============================================================================
 DEGRADED=0
 HAVE_SM_LOG="no"
 RESULTS_DIR="" # derived in resolve_results_dir
@@ -307,27 +311,21 @@ N_WARN=0
 TGT=""
 TGT_SRC=""
 
-# =========================================================================
-# 4. HELPERS
-# =========================================================================
 
-# Log helpers: info and warning lines go to stdout, errors to stderr.
-# 4.1 logI
-# Info line.
+# ============================================================================
+# 4. Helpers
+# ============================================================================
+# 4.1 logI: print an info line to stdout. Args: text.
 logI() { printf 'INFO: %s\n' "$*"; }
-# 4.2 logW
-# Warning line.
+# 4.2 logW: print a warning line to stdout. Args: text.
 logW() { printf 'WARNING: %s\n' "$*"; }
-# 4.3 logE
-# Error line, to stderr.
+# 4.3 logE: print an error line to stderr. Args: text.
 logE() { printf 'ERROR: %s\n' "$*" >&2; }
-# 4.4 hdr
-# Section header for the console output.
+# 4.4 hdr: Section header for the console output.
 hdr() { printf '\n===== %s =====\n' "$*"; }
 # Rule under a report section heading.
 RULE_LINE='---------------------------------------------------------------'
-# 4.5 sect
-# Report section heading: sect NUMBER TITLE, printed over RULE_LINE.
+# 4.5 sect: Report section heading: sect NUMBER TITLE, printed over RULE_LINE.
 sect() { printf '\n%s. %s\n%s\n' "$1" "$2" "$RULE_LINE"; }
 
 # The ellipsis character as its UTF-8 bytes. printf counts bytes, so
@@ -336,13 +334,11 @@ ELLIPSIS="$(printf '\342\200\246')"
 
 # Red flags for the completion dialog, one per line.
 NOTIFY_FLAGS=""
-# 4.6 flag
-# Append one red flag line.
+# 4.6 flag: Append one red flag line.
 flag() { NOTIFY_FLAGS="${NOTIFY_FLAGS}- $1"$'\n'; }
-# 4.7 add_check
-# Record one check: add_check PHASE STATUS ITEM WHY FIX [CHECK].
-#       PHASE is GR (Getting Ready checklist) or OTHER. CHECK is the file to
-#       open. GR rows get theirs from check_hint when the report is built.
+# 4.7 add_check: Record one check: add_check PHASE STATUS ITEM WHY FIX [CHECK].
+# PHASE is GR (Getting Ready checklist) or OTHER. CHECK is the file to
+# open. GR rows get theirs from check_hint when the report is built.
 add_check() { CHECKS="${CHECKS}$1|$2|$3|$4|${5:-}|${6:-}"$'\n'; }
 
 # This script's own filename, as Jamf Pro wrote it into its tmp folder, so
@@ -352,22 +348,19 @@ SELF_NAME="$(basename "${BASH_SOURCE[0]:-$0}")"
 # Root check. IS_ROOT is set once above.
 IS_ROOT=0
 [ "$(id -u)" -eq 0 ] && IS_ROOT=1
-# 4.8 is_root
-# Root check, from IS_ROOT set above.
+# 4.8 is_root: Root check, from IS_ROOT set above.
 is_root() { [ "$IS_ROOT" -eq 1 ]; }
 
-# 4.9 count_in
-# Count matching lines in a file, always printing a number.
+# 4.9 count_in: Count matching lines in a file, always printing a number.
 count_in() {
     local n
     n="$(grep -c "$@" 2>/dev/null)"
     printf '%s' "${n:-0}"
 }
 
-# 4.10 sm_ts
-# Zulu timestamp of the first Setup Manager log line matching a fixed
-#       string. Mode "last" takes the last line. Mode "nonretry" skips "again"
-#       retry lines, so a retry cannot stand in for a missing first marker.
+# 4.10 sm_ts: Zulu timestamp of the first Setup Manager log line matching a fixed
+# string. Mode "last" takes the last line. Mode "nonretry" skips "again"
+# retry lines, so a retry cannot stand in for a missing first marker.
 sm_ts() {
     local pat="$1" which="${2:-first}"
     case "$which" in
@@ -377,9 +370,8 @@ sm_ts() {
     esac | cut -c1-20
 }
 
-# 4.11 jamf_stamp
-# The "Mon DD HH:MM:SS" stamp from the first, or last, matching line of
-#       a block of jamf.log text on stdin.
+# 4.11 jamf_stamp: The "Mon DD HH:MM:SS" stamp from the first, or last, matching line of
+# a block of jamf.log text on stdin.
 jamf_stamp() {
     local pat="$1" which="${2:-first}"
     if [ "$which" = "last" ]; then
@@ -389,12 +381,10 @@ jamf_stamp() {
     fi
 }
 
-# 4.12 csv_safe
-# Strip the characters that would break a CSV row.
+# 4.12 csv_safe: Strip the characters that would break a CSV row.
 csv_safe() { printf '%s' "${1:-}" | tr -d ',\n\r'; }
 
-# 4.13 pct_of_total
-# Share of the total run, as an integer percent.
+# 4.13 pct_of_total: Share of the total run, as an integer percent.
 pct_of_total() {
     local part="${1:-}"
     [ "$part" -ge 0 ] 2>/dev/null || return 0
@@ -410,16 +400,14 @@ AWK_SECS='function secs(ts,   t, f) {
     return f[3] * 86400 + f[4] * 3600 + f[5] * 60 + f[6]
 }'
 
-# 4.14 bundle_version
-# CFBundleShortVersionString of an app or plugin bundle, or "unknown".
+# 4.14 bundle_version: CFBundleShortVersionString of an app or plugin bundle, or "unknown".
 bundle_version() {
     local v
     v="$(/usr/bin/defaults read "$1/Contents/Info" CFBundleShortVersionString 2>/dev/null)"
     printf '%s' "${v:-unknown}"
 }
 
-# 4.15 norm_bool
-# Normalize a defaults(1) boolean to true, false or unset.
+# 4.15 norm_bool: Normalize a defaults(1) boolean to true, false or unset.
 norm_bool() {
     case "${1:-}" in
         1 | true | TRUE | yes) printf 'true' ;;
@@ -427,8 +415,7 @@ norm_bool() {
         *) printf 'unset' ;;
     esac
 }
-# 4.16 pref_bool
-# Read one boolean key from a preference domain, normalized by norm_bool.
+# 4.16 pref_bool: Read one boolean key from a preference domain, normalized by norm_bool.
 pref_bool() { norm_bool "$(/usr/bin/defaults read "$1" "$2" 2>/dev/null)"; }
 
 # jamf.log clock alignment.
@@ -439,12 +426,10 @@ function lkey(   t) { split($4, t, ":"); return key(idx[$2], $3, t[1], t[2], t[3
 function ukey(z,   x) { split(z, x, " "); return key(x[1], x[2], x[3], x[4], x[5]) }
 BEGIN { split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", m, " "); for (i = 1; i <= 12; i++) idx[m[i]] = i }'
 
-# 4.17 z_to_key
-# Zulu ISO timestamp to the key form "MM DD HH MM SS".
+# 4.17 z_to_key: Zulu ISO timestamp to the key form "MM DD HH MM SS".
 z_to_key() { date -j -u -r "$(iso_to_epoch "$1")" '+%m %d %H %M %S' 2>/dev/null; }
 
-# 4.18 jamf_measure_offset
-# Measure the offset from the two anchor lines.
+# 4.18 jamf_measure_offset: Measure the offset from the two anchor lines.
 jamf_measure_offset() {
     local sm_anchor jl_pat
     # The quickadd install is the first choice: both logs record it. An
@@ -466,8 +451,7 @@ jamf_measure_offset() {
         }' "$JAMF_LOG" 2>/dev/null)"
 }
 
-# 4.19 jamf_log_between
-# jamf.log lines between two Setup Manager (Zulu) timestamps.
+# 4.19 jamf_log_between: jamf.log lines between two Setup Manager (Zulu) timestamps.
 jamf_log_between() {
     # Without an offset the two clocks cannot be compared. Reading the whole
     # log instead would attribute other windows' triggers and policies to
@@ -478,9 +462,8 @@ jamf_log_between() {
     ' "$JAMF_LOG" 2>/dev/null
 }
 
-# 4.20 jamf_ts_to_z
-# A jamf.log stamp ("Oct 08 09:35:14") rendered as Zulu ISO, using the
-#      measured offset and the run's year.
+# 4.20 jamf_ts_to_z: A jamf.log stamp ("Oct 08 09:35:14") rendered as Zulu ISO, using the
+# measured offset and the run's year.
 jamf_ts_to_z() {
     local naive
     if [ -n "$JAMF_OFF" ] && [ -n "$start_ts" ]; then
@@ -491,9 +474,8 @@ jamf_ts_to_z() {
     return 1
 }
 
-# 4.21 installlog_ts_to_z
-# install.log stamps carry their own offset ("2026-10-08 09:30:07-07"),
-#      so they convert exactly.
+# 4.21 installlog_ts_to_z: install.log stamps carry their own offset ("2026-10-08 09:30:07-07"),
+# so they convert exactly.
 installlog_ts_to_z() {
     local d="${1%% *}" r="${1#* }" t off sign hh mm naive
     t="${r:0:8}"
@@ -508,8 +490,7 @@ installlog_ts_to_z() {
     zulu_from_epoch "$naive"
 }
 
-# 4.22 curl_code_name
-# curl exit codes the quickadd postinstall is known to surface.
+# 4.22 curl_code_name: curl exit codes the quickadd postinstall is known to surface.
 curl_code_name() {
     case "${1:-}" in
         6) printf 'could not resolve host' ;;
@@ -526,8 +507,7 @@ curl_code_name() {
 trap '[ -n "$STAGE_DIR" ] && [ -d "$STAGE_DIR" ] && rm -rf "$STAGE_DIR"' EXIT
 trap 'exit 130' INT TERM
 
-# 4.23 normalize_userdata
-# Normalize the Setup Manager user data file for reading.
+# 4.23 normalize_userdata: Normalize the Setup Manager user data file for reading.
 normalize_userdata() {
     sed -e 's/\(downloadThroughput:\)/\n\1/g' \
         -e 's/\(uploadThroughput:\)/\n\1/g' \
@@ -535,20 +515,16 @@ normalize_userdata() {
         | sed '/^[[:space:]]*$/d'
 }
 
-# 4.24 epoch_from_local
-# Read a local-clock stamp as epoch seconds, using a date(1) format.
+# 4.24 epoch_from_local: Read a local-clock stamp as epoch seconds, using a date(1) format.
 epoch_from_local() { date -j -u -f "$1" "$2" '+%s' 2>/dev/null; }
-# 4.25 zulu_from_epoch
-# Epoch seconds as a Zulu ISO timestamp.
+# 4.25 zulu_from_epoch: Epoch seconds as a Zulu ISO timestamp.
 zulu_from_epoch() { date -j -u -r "$1" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null; }
-# 4.26 iso_to_epoch
-# ISO8601 Zulu to epoch seconds.
+# 4.26 iso_to_epoch: ISO8601 Zulu to epoch seconds.
 iso_to_epoch() {
     epoch_from_local "%Y-%m-%dT%H:%M:%SZ" "$1"
 }
 
-# 4.27 secs_between
-# Seconds from one Zulu timestamp to another.
+# 4.27 secs_between: Seconds from one Zulu timestamp to another.
 secs_between() {
     local a b
     a="$(iso_to_epoch "$1")"
@@ -559,16 +535,13 @@ secs_between() {
     echo $((b - a))
 }
 
-# 4.28 count_lines
-# Count lines in a variable that match a pattern.
+# 4.28 count_lines: Count lines in a variable that match a pattern.
 count_lines() { printf '%s\n' "$1" | grep -c -- "$2"; }
 
-# 4.29 cfg
-# One raw value from the Setup Manager profile.
+# 4.29 cfg: One raw value from the Setup Manager profile.
 cfg() { /usr/bin/plutil -extract "$1" raw "$SM_CFG" 2>/dev/null; }
 
-# 4.30 copy_jc_login
-# Copy the Jamf Connect login profile, keeping only JC_LOGIN_KEYS.
+# 4.30 copy_jc_login: Copy the Jamf Connect login profile, keeping only JC_LOGIN_KEYS.
 copy_jc_login() {
     local src="$1" out="$2" keys k
     /usr/bin/plutil -convert xml1 -o "$out" "$src" 2>/dev/null || return 1
@@ -590,14 +563,12 @@ $keys
 EOF
 }
 
-# 4.31 fde_bool
-# An fdesetup yes/no query as true or false.
+# 4.31 fde_bool: An fdesetup yes/no query as true or false.
 fde_bool() {
     if [ "$(/usr/bin/fdesetup "$1" 2>/dev/null)" = "true" ]; then echo true; else echo false; fi
 }
 
-# 4.32 wrap
-# Wrap text for the report.
+# 4.32 wrap: Wrap text for the report.
 wrap() {
     local ind="${1:-2}" hang="${2:-0}" w="${3:-76}"
     awk -v ind="$ind" -v hang="$hang" -v w="$w" '
@@ -621,12 +592,10 @@ wrap() {
         }'
 }
 
-# 4.33 kv
-# One "label value" line in Enrollment Details.txt.
+# 4.33 kv: One "label value" line in Enrollment Details.txt.
 kv() { printf '  %-24s %s\n' "$1" "$2"; }
 
-# 4.34 fmt_secs
-# Seconds to "Xm YYs", or n/a when unavailable.
+# 4.34 fmt_secs: Seconds to "Xm YYs", or n/a when unavailable.
 fmt_secs() {
     local t="${1:-}"
     if ! [ "$t" -ge 0 ] 2>/dev/null; then
@@ -636,8 +605,7 @@ fmt_secs() {
     printf '%dm %02ds' $((t / 60)) $((t % 60))
 }
 
-# 4.35 get_console_user
-# Logged-in GUI user, or empty if nobody real is logged in.
+# 4.35 get_console_user: Logged-in GUI user, or empty if nobody real is logged in.
 get_console_user() {
     local u
     u="$(/usr/bin/stat -f%Su /dev/console 2>/dev/null)"
@@ -647,8 +615,7 @@ get_console_user() {
     esac
 }
 
-# 4.36 user_home
-# Resolve the logged-in user's home directory.
+# 4.36 user_home: Resolve the logged-in user's home directory.
 user_home() {
     local u="$1" h
     h="$(/usr/bin/dscl . -read "/Users/$u" NFSHomeDirectory 2>/dev/null \
@@ -665,8 +632,8 @@ user_home() {
     printf ''
 }
 
-# 4.37 resolve_results_dir
-# Destination is the logged-in user's Desktop, or FALLBACK_DIR when nobody is logged in.
+# 4.37 resolve_results_dir: Destination is the logged-in user's Desktop, or FALLBACK_DIR when nobody
+#     is logged in.
 resolve_results_dir() {
     local loc home raw_console
 
@@ -695,8 +662,7 @@ resolve_results_dir() {
     RESULTS_DIR="$loc"
 }
 
-# 4.38 build_notify_message
-# Body of the completion dialog.
+# 4.38 build_notify_message: Body of the completion dialog.
 build_notify_message() {
     local where="$RESULTS_DIR"
     [ -n "$ZIP_PATH" ] && where="$ZIP_PATH"
@@ -711,8 +677,7 @@ build_notify_message() {
     printf '\nSaved to:\n%s' "$where"
 }
 
-# 4.39 place_file
-# Move a finished file into the results folder.
+# 4.39 place_file: Move a finished file into the results folder.
 place_file() {
     local src="$1" dest="$2"
     if [ -e "$dest" ] || [ -L "$dest" ]; then
@@ -725,12 +690,11 @@ place_file() {
     mv -n "$src" "$dest" 2>/dev/null && [ -f "$dest" ] && [ ! -L "$dest" ]
 }
 
-# =========================================================================
+# ============================================================================
 # 5. PREFLIGHT
-#
-#    Sets: CONSOLE_USER, HAVE_SM_LOG, STAGE_DIR, STAGE_INNER, CSV_PATH, CSV_COLS, CSV_HEADER, LOOSE_CSV
-# =========================================================================
-# 5.0 section_05
+# ============================================================================
+# 5.1 section_05: run section 5 (preflight).
+# Sets: CONSOLE_USER, HAVE_SM_LOG, STAGE_DIR, STAGE_INNER, CSV_PATH, CSV_COLS, CSV_HEADER, LOOSE_CSV
 section_05() {
 
     hdr "PREFLIGHT"
@@ -797,7 +761,7 @@ section_05() {
         printf '%s' "${CSV_COLS[*]}"
     )"
 
-    # 5.1 remap_ledger
+    # 5.2 remap_ledger:
     # Copy a ledger into this version's column set. Columns are matched by
     #       name: columns this version no longer has are dropped, and new columns
     #       start blank. Same header means a plain copy.
@@ -870,12 +834,11 @@ EOF
     fi
 }
 
-# =========================================================================
+# ============================================================================
 # 6. RUN WINDOW AND TOTAL DURATION
-#
-#    Sets: TOTAL_SECS, DEBUG_RUN
-# =========================================================================
-# 6.0 section_06
+# ============================================================================
+# 6.1 section_06: run section 6 (run window and total duration).
+# Sets: TOTAL_SECS, DEBUG_RUN
 section_06() {
 
     hdr "RUN WINDOW"
@@ -920,12 +883,11 @@ section_06() {
     fi
 }
 
-# =========================================================================
+# ============================================================================
 # 7. PHASE AND ACTION TIMINGS
-#
-#    Sets: FW_WAIT, ENROLL_WAIT, RECON_TOTAL, RECON_COUNT, timings_sorted
-# =========================================================================
-# 7.0 section_07
+# ============================================================================
+# 7.1 section_07: run section 7 (phase and action timings).
+# Sets: FW_WAIT, ENROLL_WAIT, RECON_TOTAL, RECON_COUNT, timings_sorted
 section_07() {
 
     hdr "TIMINGS (longest first)"
@@ -948,7 +910,7 @@ section_07() {
             | awk -F'|' -v m="$RECON_MATCH" 'tolower($2) ~ m { n++ } END { print n+0 }')"
         FW_WAIT="$(printf '%s\n' "$timings" \
             | awk -F'|' 'tolower($2) ~ /waiting for jamf binary/ && tolower($2) !~ /again/ { printf "%.0f", $1; exit }')"
-        # 7.1 The other MDM-bound wait.
+        # The other MDM-bound wait.
         ENROLL_WAIT="$(printf '%s\n' "$timings" \
             | awk -F'|' 'tolower($2) ~ /wait for enrollment complete/ { printf "%.0f", $1; exit }')"
 
@@ -959,12 +921,11 @@ section_07() {
     fi
 }
 
-# =========================================================================
+# ============================================================================
 # 8. FRAMEWORK PACKAGE INSTALLS
-#
-#    Sets: QUICKADD_COUNT
-# =========================================================================
-# 8.0 section_08
+# ============================================================================
+# 8.1 section_08: run section 8 (framework package installs).
+# Sets: QUICKADD_COUNT
 section_08() {
 
     hdr "FRAMEWORK PACKAGE"
@@ -974,12 +935,11 @@ section_08() {
     [ "$QUICKADD_COUNT" -gt 1 ] && logI "More than one: the first framework download most likely failed and Jamf Pro resent it. See GETTING READY DIAGNOSIS."
 }
 
-# =========================================================================
+# ============================================================================
 # 9. PER-ACTION RESULTS
-#
-#    Sets: RUN_MISMATCH
-# =========================================================================
-# 9.0 section_09
+# ============================================================================
+# 9.1 section_09: run section 9 (per-action results).
+# Sets: RUN_MISMATCH
 section_09() {
 
     hdr "PER-ACTION RESULTS"
@@ -987,7 +947,7 @@ section_09() {
     if [ -r "$SM_USERDATA" ]; then
         normalize_userdata "$SM_USERDATA" | sed 's/^/  /'
         printf '\n'
-        # 9.1 Guard against blending two separate Setup Manager runs.
+        # Guard against blending two separate Setup Manager runs.
         ud_start="$(sed -n 's/^start:[[:space:]]*//p' "$SM_USERDATA" 2>/dev/null \
             | head -n 1 | tr -d '[:space:]')"
 
@@ -1031,12 +991,11 @@ section_09() {
     fi
 }
 
-# =========================================================================
+# ============================================================================
 # 10. FLAG FILES
-#
-#    Sets: FLAG_DONE_STATE
-# =========================================================================
-# 10.0 section_10
+# ============================================================================
+# 10.1 section_10: run section 10 (flag files).
+# Sets: FLAG_DONE_STATE
 section_10() {
 
     hdr "FLAG FILES"
@@ -1056,12 +1015,11 @@ section_10() {
     fi
 }
 
-# =========================================================================
+# ============================================================================
 # 11. SOFTWARE PRESENCE
-#
-#    Sets: JC_STATE
-# =========================================================================
-# 11.0 section_11
+# ============================================================================
+# 11.1 section_11: run section 11 (software presence).
+# Sets: JC_STATE
 section_11() {
 
     hdr "SOFTWARE PRESENCE"
@@ -1074,14 +1032,11 @@ section_11() {
     fi
 }
 
-# =========================================================================
+# ============================================================================
 # 12. FILEVAULT AND TOKEN POSTURE
-#
-#    All read-only. Each step sets the globals named in its own header. The
-#    report sections and section 14's cross-check are the readers.
-# =========================================================================
-# 12.1 fv_bootstrap_token
-# Bootstrap token escrow. Sets BOOTSTRAP_SUPPORTED, BOOTSTRAP_TOKEN.
+# ============================================================================
+# 12.1 fv_bootstrap_token: record the FileVault bootstrap token escrow. Read-only. Sets
+#     BOOTSTRAP_SUPPORTED, BOOTSTRAP_TOKEN.
 fv_bootstrap_token() {
     local bt_out
     if ! is_root; then
@@ -1107,8 +1062,7 @@ fv_bootstrap_token() {
     fi
 }
 
-# 12.2 fv_state
-# FileVault on, off, or deferred. Sets DEFERRAL_INFO, FILEVAULT.
+# 12.2 fv_state: FileVault on, off, or deferred. Sets DEFERRAL_INFO, FILEVAULT.
 fv_state() {
     if is_root; then
         DEFERRAL_INFO="$(/usr/bin/fdesetup showdeferralinfo 2>/dev/null)"
@@ -1126,9 +1080,8 @@ fv_state() {
     fi
 }
 
-# 12.3 fv_recovery_keys
-# Recovery keys, and the gotcha that neither key means a lost key.
-#      Sets FV_EXTENDED, PRK_STATE, IRK_STATE.
+# 12.3 fv_recovery_keys: Recovery keys, and the gotcha that neither key means a lost key.
+# Sets FV_EXTENDED, PRK_STATE, IRK_STATE.
 fv_recovery_keys() {
     is_root || return
     FV_EXTENDED="$(/usr/bin/fdesetup status -extended 2>/dev/null)"
@@ -1150,9 +1103,8 @@ fv_recovery_keys() {
     fi
 }
 
-# 12.4 fv_deferral_scope
-# Who the deferral applies to, and whether its OutputPath file exists.
-#      Sets DEFER_USERS. Contents of the OutputPath file are never read.
+# 12.4 fv_deferral_scope: Who the deferral applies to, and whether its OutputPath file exists.
+# Sets DEFER_USERS. Contents of the OutputPath file are never read.
 fv_deferral_scope() {
     local prk_out
     if [ -z "$DEFERRAL_INFO" ]; then
@@ -1181,8 +1133,7 @@ fv_deferral_scope() {
     fi
 }
 
-# 12.5 fv_enabled_users
-# FileVault-enabled users. Sets FV_LIST_EXTENDED, FV_USERS, FV_USER_COUNT.
+# 12.5 fv_enabled_users: FileVault-enabled users. Sets FV_LIST_EXTENDED, FV_USERS, FV_USER_COUNT.
 fv_enabled_users() {
     is_root || return
     FV_LIST_EXTENDED="$(/usr/bin/fdesetup list -extended 2>/dev/null)"
@@ -1200,16 +1151,14 @@ fv_enabled_users() {
     fi
 }
 
-# 12.6 fv_apfs_users
-# One diskutil read, used by 12.7, 12.9 and section 14's cross-check.
-#      Sets APFS_USERS.
+# 12.6 fv_apfs_users: One diskutil read, used by 12.7, 12.9 and section 14's cross-check.
+# Sets APFS_USERS.
 fv_apfs_users() {
     is_root || return 0
     APFS_USERS="$(/usr/sbin/diskutil apfs listUsers / 2>/dev/null)"
 }
 
-# 12.7 fv_volume_owners
-# Volume owners by name rather than by count. Sets VOLUME_OWNER_NAMES.
+# 12.7 fv_volume_owners: Volume owners by name rather than by count. Sets VOLUME_OWNER_NAMES.
 fv_volume_owners() {
     local owner_uuids ouuid oname
     [ -n "$APFS_USERS" ] || return
@@ -1258,11 +1207,10 @@ EOF
     [ -n "$VOLUME_OWNER_NAMES" ] && logI "Volume owners by name: $VOLUME_OWNER_NAMES"
 }
 
-# 12.8 fv_local_accounts
-# Every real local account: UID, admin, hidden, secure token, whether
-#      tokens were blocked at creation, and whether it is a named LAPS account.
-#      Sets ACCOUNT_ROWS, TOKEN_DETAIL, TOKEN_USER_COUNT, CONSOLE_TOKEN,
-#      LAPS_WITH_TOKEN, LAPS_MISSING.
+# 12.8 fv_local_accounts: Every real local account: UID, admin, hidden, secure token, whether
+# tokens were blocked at creation, and whether it is a named LAPS account.
+# Sets ACCOUNT_ROWS, TOKEN_DETAIL, TOKEN_USER_COUNT, CONSOLE_TOKEN,
+# LAPS_WITH_TOKEN, LAPS_MISSING.
 fv_local_accounts() {
     local laps_list u uid st adm hid blocked laps la
     laps_list=",$(printf '%s' "$LAPS_ACCOUNTS" | tr -d '[:space:]'),"
@@ -1310,9 +1258,9 @@ EOF
     fi
 }
 
-# 12.9 fv_ownership_crosscheck
-# Volume ownership count, and whether the MDM bootstrap token key is on
-#      the volume. Sets VOLUME_OWNERS.
+# 12.9 fv_ownership_crosscheck: Volume ownership count, and whether the MDM bootstrap token key is
+#     on
+# the volume. Sets VOLUME_OWNERS.
 fv_ownership_crosscheck() {
     [ -n "$APFS_USERS" ] || return
     VOLUME_OWNERS="$(printf '%s' "$APFS_USERS" | grep -ci 'Volume Owner: *Yes')"
@@ -1324,7 +1272,7 @@ fv_ownership_crosscheck() {
     fi
 }
 
-# 12.0 section_12
+# 12.10 section_12: run section 12 (filevault and token posture).
 section_12() {
     hdr "FILEVAULT AND TOKENS"
     fv_bootstrap_token
@@ -1338,11 +1286,10 @@ section_12() {
     fv_ownership_crosscheck
 }
 
-# =========================================================================
+# ============================================================================
 # 13. VERSION AND PROFILE AUDIT
-# =========================================================================
-# 13.1 ver_setup_manager
-# Setup Manager version, read from the app bundle rather than the log, so
+# ============================================================================
+# 13.1 ver_setup_manager: Setup Manager version, read from the app bundle rather than the log, so
 # it is still available on a Mac that has not enrolled recently.
 ver_setup_manager() {
     if [ -d "$SM_APP" ]; then
@@ -1354,8 +1301,7 @@ ver_setup_manager() {
     fi
 }
 
-# 13.2 ver_installomator
-# Bundled Installomator version.
+# 13.2 ver_installomator: Bundled Installomator version.
 ver_installomator() {
     if [ -r "$SM_INSTALLOMATOR" ]; then
         INSTALLOMATOR_VERSION="$(grep -m1 -E '^VERSION=' "$SM_INSTALLOMATOR" 2>/dev/null \
@@ -1367,8 +1313,7 @@ ver_installomator() {
     fi
 }
 
-# 13.3 ver_jamf_connect
-# Jamf Connect app and login plugin versions, read separately.
+# 13.3 ver_jamf_connect: Jamf Connect app and login plugin versions, read separately.
 ver_jamf_connect() {
     JC_VERSION="not-installed"
     [ -d "$JAMF_CONNECT_APP" ] && JC_VERSION="$(bundle_version "$JAMF_CONNECT_APP")"
@@ -1384,8 +1329,7 @@ ver_jamf_connect() {
     fi
 }
 
-# 13.4 ver_jamf_binary
-# Jamf binary version, which implies the Jamf Pro version it enrolled to.
+# 13.4 ver_jamf_binary: Jamf binary version, which implies the Jamf Pro version it enrolled to.
 ver_jamf_binary() {
     if [ -x "$JAMF_BINARY" ]; then
         JAMF_VERSION="$("$JAMF_BINARY" version 2>/dev/null | sed -e 's/^version=//' | tr -d '[:space:]')"
@@ -1396,8 +1340,7 @@ ver_jamf_binary() {
     fi
 }
 
-# 13.5 audit_fv_escrow_payload
-# FileVault escrow payload audit.
+# 13.5 audit_fv_escrow_payload: FileVault escrow payload audit.
 audit_fv_escrow_payload() {
     local fv_prof fv_keys esc_old esc_new fv_max fv_lo fv_login fv_logout fv_d
     if is_root; then
@@ -1420,7 +1363,7 @@ audit_fv_escrow_payload() {
             logI "FV escrow payload:       $FV_PAYLOAD"
             logI "FV escrow payload count: $FV_PROFILE_COUNT (KeyEscrow: $esc_new, Redirect: $esc_old)"
 
-            # 13.5.1 Where the "Your administrator requires that you enable
+            # Where the "Your administrator requires that you enable
             #        FileVault" prompt comes from: the deferral keys in the
             #        installed FileVault profile.
             fv_keys="$(printf '%s\n' "$PROFILES_XML" | awk '
@@ -1467,8 +1410,7 @@ EOF
     fi
 }
 
-# 13.6 audit_sm_profiles
-# Profiles that reference the Setup Manager app domain. More than one is a
+# 13.6 audit_sm_profiles: Profiles that reference the Setup Manager app domain. More than one is a
 # likely duplicate Setup Manager profile. Reuses PROFILES_XML from 13.5.
 audit_sm_profiles() {
     SM_DOMAIN_PROFILES=""
@@ -1499,7 +1441,7 @@ EOF
     fi
 }
 
-# 13.0 section_13
+# 13.7 section_13: run section 13 (version and profile audit).
 section_13() {
     #
     # All read-only.
@@ -1513,13 +1455,10 @@ section_13() {
     audit_sm_profiles
 }
 
-# =========================================================================
+# ============================================================================
 # 14. LOGIN WINDOW, MDM HEALTH, AND SETUP MANAGER CONFIGURATION
-#
-#    All read-only. Each step sets the globals named in its own header.
-# =========================================================================
-# 14.1 lw_jc_plugin
-# Jamf Connect login plugin. Sets JC_LOGIN_PLUGIN.
+# ============================================================================
+# 14.1 lw_jc_plugin: read the Jamf Connect login plugin. Read-only. Sets JC_LOGIN_PLUGIN.
 lw_jc_plugin() {
     if [ -d "$JC_LOGIN_BUNDLE" ]; then
         JC_LOGIN_PLUGIN="yes"
@@ -1529,9 +1468,8 @@ lw_jc_plugin() {
     fi
 }
 
-# 14.2 lw_mechanisms
-# Which login window mechanisms are actually active, from authchanger.
-#      Sets AUTHCHANGER_RAW, AUTHCHANGER_STATE.
+# 14.2 lw_mechanisms: Which login window mechanisms are actually active, from authchanger.
+# Sets AUTHCHANGER_RAW, AUTHCHANGER_STATE.
 lw_mechanisms() {
     if [ -x "$AUTHCHANGER_BIN" ]; then
         logI "authchanger:               present at $AUTHCHANGER_BIN"
@@ -1558,10 +1496,9 @@ lw_mechanisms() {
     fi
 }
 
-# 14.3 lw_bypass_keys
-# The two keys that stop the FileVault pre-boot unlock from skipping
-#      straight past the login window.
-#      Sets FDE_AUTOLOGIN_DISABLED, DENY_LOCAL.
+# 14.3 lw_bypass_keys: The two keys that stop the FileVault pre-boot unlock from skipping
+# straight past the login window.
+# Sets FDE_AUTOLOGIN_DISABLED, DENY_LOCAL.
 lw_bypass_keys() {
     FDE_AUTOLOGIN_DISABLED="$(pref_bool "$LOGINWINDOW_DOMAIN" DisableFDEAutoLogin)"
     DENY_LOCAL="$(pref_bool "$JC_LOGIN_DOMAIN" DenyLocal)"
@@ -1569,8 +1506,7 @@ lw_bypass_keys() {
     logI "DenyLocal:                 $DENY_LOCAL"
 }
 
-# 14.4 lw_bypass_verdict
-# Login window and FileVault read together. Sets FV_BYPASS_BLOCKED.
+# 14.4 lw_bypass_verdict: Login window and FileVault read together. Sets FV_BYPASS_BLOCKED.
 lw_bypass_verdict() {
     if [ "$AUTHCHANGER_STATE" != "jamfconnect" ]; then
         FV_BYPASS_BLOCKED="n/a"
@@ -1593,11 +1529,10 @@ lw_bypass_verdict() {
     fi
 }
 
-# 14.5 lw_identity_provider
-# Custom identity provider. A Custom provider needs OIDCDiscoveryURL.
-#      Only whether it is set is read: the value names the tenant, so it is
-#      never printed and never copied into the bundle.
-#      Sets OIDC_PROVIDER, OIDC_DISCOVERY_SET.
+# 14.5 lw_identity_provider: Custom identity provider. A Custom provider needs OIDCDiscoveryURL.
+# Only whether it is set is read: the value names the tenant, so it is
+# never printed and never copied into the bundle.
+# Sets OIDC_PROVIDER, OIDC_DISCOVERY_SET.
 lw_identity_provider() {
     OIDC_PROVIDER="$(/usr/bin/defaults read "$JC_LOGIN_DOMAIN" OIDCProvider 2>/dev/null)"
     OIDC_DISCOVERY_SET="no"
@@ -1606,9 +1541,8 @@ lw_identity_provider() {
     return 0
 }
 
-# 14.6 lw_unaccounted_crypto
-# APFS cryptographic users that do not appear in fdesetup list.
-#      Sets UNACCOUNTED_CRYPTO_USERS.
+# 14.6 lw_unaccounted_crypto: APFS cryptographic users that do not appear in fdesetup list.
+# Sets UNACCOUNTED_CRYPTO_USERS.
 lw_unaccounted_crypto() {
     local cuuid
     is_root && [ -n "$APFS_USERS" ] && [ -n "$FV_LIST_EXTENDED" ] || return 0
@@ -1636,9 +1570,8 @@ EOF
     fi
 }
 
-# 14.7 mdm_host
-# The Jamf Pro host, from the Setup Manager log when present, else from
-#      the jamf binary's own plist. Sets MDM_HOST.
+# 14.7 mdm_host: The Jamf Pro host, from the Setup Manager log when present, else from
+# the jamf binary's own plist. Sets MDM_HOST.
 mdm_host() {
     MDM_HOST="$(grep -m1 -oE 'MDM server URL: https://[^/]+' "$SM_LOG" 2>/dev/null | sed 's|.*https://||')"
     if [ -z "$MDM_HOST" ]; then
@@ -1647,9 +1580,8 @@ mdm_host() {
     logI "Jamf Pro host:        ${MDM_HOST:-unknown}"
 }
 
-# 14.8 mdm_profile_state
-# MDM enrollment profile, by its well-known identifier.
-#      Sets MDM_PROFILE, MDM_HEALTH_NOTE.
+# 14.8 mdm_profile_state: MDM enrollment profile, by its well-known identifier.
+# Sets MDM_PROFILE, MDM_HEALTH_NOTE.
 mdm_profile_state() {
     is_root || return 0
     if /usr/libexec/mdmclient QueryInstalledProfiles 2>/dev/null | grep -q '00000000-0000-0000-A000-4A414D460003'; then
@@ -1663,8 +1595,7 @@ mdm_profile_state() {
     logI "MDM profile:          $MDM_PROFILE"
 }
 
-# 14.9 mdm_apns_topic
-# APNs topic. Sets APNS_TOPIC, MDM_HEALTH_NOTE.
+# 14.9 mdm_apns_topic: APNs topic. Sets APNS_TOPIC, MDM_HEALTH_NOTE.
 mdm_apns_topic() {
     APNS_TOPIC="$(/usr/sbin/system_profiler SPConfigurationProfileDataType 2>/dev/null | grep -m1 'Topic' | awk -F '"' '{ print $2 }')"
     logI "APNs topic:           ${APNS_TOPIC:-none found}"
@@ -1672,9 +1603,8 @@ mdm_apns_topic() {
     return 0
 }
 
-# 14.10 mdm_identity_errors
-# MDM identity errors in the last day.
-#       Sets MDM_IDENTITY_ERRORS, MDM_HEALTH_NOTE.
+# 14.10 mdm_identity_errors: MDM identity errors in the last day.
+# Sets MDM_IDENTITY_ERRORS, MDM_HEALTH_NOTE.
 mdm_identity_errors() {
     is_root || return 0
     MDM_IDENTITY_ERRORS="$(/usr/bin/log show --style compact --last 1d --predicate 'process == "mdmclient" AND eventMessage CONTAINS "Unable to create MDM identity"' 2>/dev/null | grep -c 'Unable to create MDM identity')"
@@ -1687,9 +1617,8 @@ mdm_identity_errors() {
     fi
 }
 
-# 14.11 sm_config_audit
-# What Setup Manager was told to do, from its managed preferences.
-#       Sets SM_CFG_SUMMARY, ACTION_TYPES, CFG_ACTION_OUTPUT_LOGGING.
+# 14.11 sm_config_audit: What Setup Manager was told to do, from its managed preferences.
+# Sets SM_CFG_SUMMARY, ACTION_TYPES, CFG_ACTION_OUTPUT_LOGGING.
 sm_config_audit() {
     local cfg_actions cfg_json cfg_types cfg_debug cfg_runat cfg_fin cfg_fint cfg_nq i a_label a_type k
     if [ ! -r "$SM_CFG" ]; then
@@ -1725,10 +1654,9 @@ sm_config_audit() {
     return 0
 }
 
-# 14.12 sm_launch_context
-# How Setup Manager reported itself at launch: where it was told to run,
-#       where it actually ran, and as which console user.
-#       Sets SM_RUNAT_LINE, SM_RUNAT_MISMATCH.
+# 14.12 sm_launch_context: How Setup Manager reported itself at launch: where it was told to run,
+# where it actually ran, and as which console user.
+# Sets SM_RUNAT_LINE, SM_RUNAT_MISMATCH.
 sm_launch_context() {
     local ra rn
     SM_RUNAT_LINE="$(grep -m1 -oE 'runAt: [a-z]+, runningAt: [a-z]+, console user: [^ ]+' "$SM_LOG" 2>/dev/null)"
@@ -1743,9 +1671,8 @@ sm_launch_context() {
     fi
 }
 
-# 14.13 sm_battery_and_hooks
-# Battery warnings and the finished hooks' log.
-#       Sets BATTERY_WARNINGS, SM_FINISHED_ERRORS.
+# 14.13 sm_battery_and_hooks: Battery warnings and the finished hooks' log.
+# Sets BATTERY_WARNINGS, SM_FINISHED_ERRORS.
 sm_battery_and_hooks() {
     BATTERY_WARNINGS="$(count_in -F '[battery]' "$SM_LOG")"
     [ "$BATTERY_WARNINGS" -gt 0 ] && logW "Battery warnings logged by Setup Manager: $BATTERY_WARNINGS"
@@ -1758,10 +1685,9 @@ sm_battery_and_hooks() {
     fi
 }
 
-# 14.14 sm_log_exports
-# Log-window exports left in /Users/Shared by the Export Logs button.
-#       One line per export: path|epoch|size in KB|earlier-or-this-run.
-#       Sets SM_EXPORTS, SM_EXPORT_COUNT, SM_EXPORT_EARLIER.
+# 14.14 sm_log_exports: Log-window exports left in /Users/Shared by the Export Logs button.
+# One line per export: path|epoch|size in KB|earlier-or-this-run.
+# Sets SM_EXPORTS, SM_EXPORT_COUNT, SM_EXPORT_EARLIER.
 sm_log_exports() {
     local d d_epoch d_kb when
     for d in $SM_EXPORT_GLOB; do
@@ -1782,9 +1708,8 @@ sm_log_exports() {
     return 0
 }
 
-# 14.15 sm_full_disk_access
-# Full Disk Access for Setup Manager: MDM privacy settings first, then
-#       the local TCC database. Sets SM_FDA.
+# 14.15 sm_full_disk_access: Full Disk Access for Setup Manager: MDM privacy settings first, then
+# the local TCC database. Sets SM_FDA.
 sm_full_disk_access() {
     local mdm_fda tcc
     is_root || return 0
@@ -1811,7 +1736,7 @@ sm_full_disk_access() {
     logI "Setup Manager Full Disk Access: $SM_FDA"
 }
 
-# 14.0 section_14
+# 14.16 section_14: run section 14 (login window, mdm health, and setup manager configuration).
 section_14() {
     hdr "LOGIN WINDOW AND BYPASS"
     lw_jc_plugin
@@ -1838,13 +1763,12 @@ section_14() {
     sm_full_disk_access
 }
 
-# =========================================================================
+# ============================================================================
 # 15. ENROLLMENT CONTENTION
-#
-#    Sets: TRIGGERS_FIRED, TRIGGER_DETAIL, POLICIES_RUN, POLICY_DETAIL, EA_RUNS, RECON_LEFTOVERS,
-#          MDM_WAIT, NET_EVENTS, NETWORK_CHANGES, PROFILES_INSTALLED, GR_SECS, CHECKS
-# =========================================================================
-# 15.0 section_15
+# ============================================================================
+# 15.1 section_15: run section 15 (enrollment contention).
+# Sets: TRIGGERS_FIRED, TRIGGER_DETAIL, POLICIES_RUN, POLICY_DETAIL, EA_RUNS, RECON_LEFTOVERS,
+# MDM_WAIT, NET_EVENTS, NETWORK_CHANGES, PROFILES_INSTALLED, GR_SECS, CHECKS
 section_15() {
     #
     # Read-only parsing of logs already being archived.
@@ -1940,7 +1864,7 @@ EOF
             logI "Trigger checks: none found in jamf.log ($window_note)"
         fi
 
-        # 15.2 Policies that actually executed.
+        # Policies that actually executed.
         POLICIES_RUN="$(count_lines "$jamf_window" 'Executing Policy')"
         POLICY_DETAIL="$(printf '%s\n' "$jamf_window" | grep -oE 'Executing Policy .*' \
             | sed 's/^Executing Policy //' | sort -u)"
@@ -2127,7 +2051,7 @@ EOF
     MDM_EVENTS=""
     WIFI_SUMMARY=""
 
-    # 15.1 log_slice
+    # 15.2 log_slice:
     # One slice of the unified log, bounded to the run window plus a
     #          minute each side.
     log_slice() {
@@ -2139,13 +2063,13 @@ EOF
     }
 
     if [ "$MDM_LOG_SLICE" = "true" ] && is_root; then
-        # 15.8.5.2 Jamf Connect, only when present: the login window verdict in
+        # Jamf Connect, only when present: the login window verdict in
         #          section 14 is read from disk, and this is the log behind it.
         if [ -d "$JAMF_CONNECT_APP" ] || [ -d "$JC_LOGIN_BUNDLE" ]; then
             LOG_SLICES+=("jamfconnect.log|subsystem == \"com.jamf.connect\" OR subsystem == \"com.jamf.connect.login\"|Jamf Connect app and login window")
         fi
 
-        # 15.8.5.3 One pass over the LOG_SLICES table from 2.8.
+        # One pass over the LOG_SLICES table from 2.8.
         for slice in "${LOG_SLICES[@]}"; do
             s_name="${slice%%|*}"
             s_rest="${slice#*|}"
@@ -2159,7 +2083,7 @@ EOF
             fi
         done
 
-        # 15.8.5.4 mdmclient.log is the one slice that gets parsed rather than
+        # mdmclient.log is the one slice that gets parsed rather than
         #          only archived.
         if [ -s "$MDMCLIENT_LOG" ]; then
             MDM_EVENTS="$(awk '
@@ -2260,7 +2184,7 @@ EOF
     EC_POLICIES=""
     GR_TRIGGERS=""
     RECON_PARALLEL=""
-    # 15.2 gr_row
+    # 15.3 gr_row:
     # Timeline row and checklist verdict accumulators.
     gr_row() { GR_ROWS="${GR_ROWS}$1|$2|$3|$4"$'\n'; }
 
@@ -2277,7 +2201,7 @@ EOF
             logI "Getting Ready markers not found in the log; skipping the diagnosis."
         fi
     else
-        # 15.9.1 Framework download attempts, from install.log.
+        # Framework download attempts, from install.log.
         fw_prev_end=""
         fw_ok_z=""
         fw_first_start_z=""
@@ -2495,7 +2419,7 @@ EOF
         add_check GR "INFO" "Network at collection time" \
             "${WIFI_SUMMARY:-Wi-Fi detail unavailable}. Resolver and proxy in network-at-collection.txt."
 
-        # 15.9.2 Network readiness and policy.
+        # Network readiness and policy.
         NECP_DENIALS="$(count_in -F 'denied by NECP policy' "$SM_LOG")"
         necp_line="$(grep -m1 -F 'denied by NECP policy' "$SM_LOG")"
         iface_note="Interface ${NET_IFACE:-not logged}."
@@ -2524,7 +2448,7 @@ EOF
             flag "network path denied by NECP policy x$NECP_DENIALS"
         fi
 
-        # 15.9.3 Profiles with network payloads that landed before the framework.
+        # Profiles with network payloads that landed before the framework.
         lim_z="${fw_ok_z:-$GR_END}"
         if [ -n "$NET_PAYLOAD_PROFILES" ]; then
             net_profiles=""
@@ -2564,7 +2488,7 @@ EOF
             add_check GR "PASS" "Network-affecting profiles before the framework" "None ($audit_src)."
         fi
 
-        # 15.9.4 The enrollment itself.
+        # The enrollment itself.
         ENROLL_START_Z="$(sm_ts "starting 'Wait for Enrollment Complete'")"
         ENROLL_END_Z="$(sm_ts 'Detected enrollment complete')"
         FW_DONE_Z="$(sm_ts "completed 'Waiting for Jamf Binary" nonretry)"
@@ -2693,7 +2617,7 @@ EOF
             add_check GR "INFO" "Enrollment" "'Wait for Enrollment Complete' markers not found; enrollment detail skipped."
         fi
 
-        # 15.9.5 Policies on the enrollmentComplete trigger.
+        # Policies on the enrollmentComplete trigger.
         EC_POLICIES="$(printf '%s\n' "${jamf_window:-}" | awk '
         /triggered by "enrollmentComplete"/ { p = $0; sub(/.*jamf\[/, "", p); sub(/\].*/, "", p); pids[p] = 1; next }
         /Executing Policy/ { p = $0; sub(/.*jamf\[/, "", p); sub(/\].*/, "", p)
@@ -2707,7 +2631,7 @@ EOF
             add_check GR "PASS" "Policies on enrollmentComplete" "None executed."
         fi
 
-        # 15.9.6 Any custom trigger that fired inside Getting Ready.
+        # Any custom trigger that fired inside Getting Ready.
         GR_TRIGGERS="$(jamf_log_between "$GR_START" "$GR_END" | grep -oE 'triggered by "[^"]*"' | grep -v '"enrollmentComplete"' \
             | sed 's/triggered by //; s/"//g' | sort | uniq -c | awk '{ printf "%s x%s;", $2, $1 }')"
         GR_TRIGGERS="${GR_TRIGGERS%;}"
@@ -2720,7 +2644,7 @@ EOF
             add_check GR "PASS" "Triggers fired during Getting Ready" "None."
         fi
 
-        # 15.9.7 Recon, and what ran alongside it.
+        # Recon, and what ran alongside it.
         RECON_START_Z="$(sm_ts "starting 'Updating Jamf Inventory")"
         RECON_END_Z="$(sm_ts "completed 'Updating Jamf Inventory")"
         if [ -n "$RECON_START_Z" ] && [ -n "$RECON_END_Z" ]; then
@@ -2746,7 +2670,7 @@ EOF
 
         gr_row "$GR_END" "Setup Manager actions begin" "" "Getting Ready is over."
 
-        # 15.9.8 The headline verdict, against the FAQ's 1 to 3 minute guideline.
+        # The headline verdict, against the FAQ's 1 to 3 minute guideline.
         if [ "$GR_SECS" -gt "$GETTING_READY_TARGET" ]; then
             why="$(fmt_secs "$GR_SECS"). The FAQ expects 1 to 3 minutes on a decent network; anything well beyond that means the workflow can be improved. "
             why="${why}The timeline above shows where the time went."
@@ -2755,7 +2679,8 @@ EOF
             add_check GR "PASS" "Getting Ready duration" "$(fmt_secs "$GR_SECS"), inside the FAQ's 1 to 3 minute guideline."
         fi
 
-        # 15.9.9 Timeline and checklist renderer for Enrollment Details.txt.
+        # 15.4 getting_ready_report: Timeline and checklist renderer for Enrollment
+        #     Details.txt.
         getting_ready_report() {
             local w what secs why st item ev
             printf 'Getting Ready took %s, from %s to %s.\n' "$(fmt_secs "$GR_SECS")" "$GR_START" "$GR_END"
@@ -2781,15 +2706,10 @@ EOF
     fi
 }
 
-# =========================================================================
+# ============================================================================
 # 16. USER DATA DETAIL
-#
-#    The user data file is already archived, but it carries support-relevant
-#    values the rest of the script was not using: throughput, the reported
-#    duration, what the tech typed, and per-action status.
-# =========================================================================
-# 16.1 ud_entered_values
-# Values the tech entered, recorded in the summary only.
+# ============================================================================
+# 16.1 ud_entered_values: record the values the tech entered. Shown in the summary only.
 ud_entered_values() {
     UD_ASSETTAG="$(sed -n 's/^assetTag:[[:space:]]*//p' "$SM_USERDATA" 2>/dev/null | head -n 1)"
     UD_COMPUTERNAME="$(sed -n 's/^computerName:[[:space:]]*//p' "$SM_USERDATA" 2>/dev/null | head -n 1)"
@@ -2797,8 +2717,7 @@ ud_entered_values() {
     logI "Computer name entered: ${UD_COMPUTERNAME:-none}"
 }
 
-# 16.2 ud_name_applied
-# Did the name actually apply?
+# 16.2 ud_name_applied: Did the name actually apply?
 ud_name_applied() {
     local actual_name
     if [ -n "$UD_COMPUTERNAME" ]; then
@@ -2819,8 +2738,7 @@ ud_name_applied() {
     fi
 }
 
-# 16.3 ud_throughput
-# Throughput.
+# 16.3 ud_throughput: Throughput.
 ud_throughput() {
     local dl_raw ul_raw
     dl_raw="$(sed -n 's/.*downloadThroughput:[[:space:]]*\([0-9,]*\).*/\1/p' "$SM_USERDATA" 2>/dev/null | head -n 1 | tr -d ',')"
@@ -2836,8 +2754,7 @@ ud_throughput() {
     fi
 }
 
-# 16.4 ud_duration
-# Reported duration.
+# 16.4 ud_duration: Reported duration.
 ud_duration() {
     UD_DURATION="$(sed -n 's/^duration:[[:space:]]*//p' "$SM_USERDATA" 2>/dev/null | head -n 1 | tr -d '[:space:]')"
     if [ -n "$UD_DURATION" ] && [ "$UD_DURATION" -ge 0 ] 2>/dev/null; then
@@ -2849,8 +2766,7 @@ ud_duration() {
     fi
 }
 
-# 16.5 ud_action_status
-# Per-action status, parsed properly rather than counted by keyword.
+# 16.5 ud_action_status: Per-action status, parsed properly rather than counted by keyword.
 ud_action_status() {
     local actions_failed_parsed
     ACTIONS_FINISHED="$(count_in 'action [0-9]*: finished' "$SM_USERDATA")"
@@ -2862,8 +2778,7 @@ ud_action_status() {
     fi
 }
 
-# 16.6 ud_installomator_results
-# Installomator results per label, from its own log.
+# 16.6 ud_installomator_results: Installomator results per label, from its own log.
 ud_installomator_results() {
     local il_lines il_from il_to
     if [ -r "$INSTALLOMATOR_LOG" ]; then
@@ -2885,8 +2800,7 @@ ud_installomator_results() {
     fi
 }
 
-# 16.7 ud_action_failures
-# Action failures.
+# 16.7 ud_action_failures: Action failures.
 ud_action_failures() {
     local fname detail
     logI "Actions finished:      $ACTIONS_FINISHED"
@@ -2895,7 +2809,7 @@ ud_action_failures() {
         logE "Actions FAILED:        $ACTIONS_FAILED_NAMES"
         logE "  The main log may still show these as completed. This file is the"
         logE "  authoritative record of what actually worked."
-        # 16.7 Why.
+        # Why.
         while IFS= read -r fname; do
             [ -n "$fname" ] || continue
             detail="$(awk -v n="starting '${fname}'" -v q="'" '
@@ -2918,7 +2832,7 @@ EOF
     fi
 }
 
-# 16.0 section_16
+# 16.8 section_16: run section 16 (user data detail).
 section_16() {
     hdr "USER DATA DETAIL"
     if [ ! -r "$SM_USERDATA" ]; then
@@ -2934,12 +2848,11 @@ section_16() {
     ud_action_failures
 }
 
-# =========================================================================
+# ============================================================================
 # 17. AUTO-LABEL THIS RUN
-#
-#    Sets: RUN_LABEL, CRASH_REPORTS, CRASH_FILES
-# =========================================================================
-# 17.0 section_17
+# ============================================================================
+# 17.1 section_17: run section 17 (auto-label this run).
+# Sets: RUN_LABEL, CRASH_REPORTS, CRASH_FILES
 section_17() {
 
     seq_num=1
@@ -2977,12 +2890,12 @@ EOF
     fi
 }
 
-# =========================================================================
+# ============================================================================
 # 18. SUMMARY
-# =========================================================================
-# 18.0 section_18
+# ============================================================================
+# 18.1 section_18: run section 18 (summary).
 section_18() {
-    # 18.1 write_verdict
+    # 18.2 write_verdict:
     # Writes Enrollment Details.txt.
     # Verdict paragraph and problem lines for section 0 of Enrollment Details.txt.
     write_verdict() {
@@ -3037,7 +2950,7 @@ EOF
         [ -n "$NOTIFY_FLAGS" ] && printf '\nRed flags raised during this run:\n%s' "$NOTIFY_FLAGS" | wrap 2 0
     }
 
-    # 18.2 report_header
+    # 18.3 report_header:
     # Enrollment Details.txt writer.
     # The report's own header: which run, which Mac, which script.
     report_header() {
@@ -3060,7 +2973,7 @@ EOF
         printf '===============================================================\n'
     }
 
-    # 18.3 report_data_quality
+    # 18.4 report_data_quality:
     # A run that must not be compared is labelled before anything else.
     report_data_quality() {
         if [ "$DEBUG_RUN" = "yes" ] || [ "$RUN_MISMATCH" = "yes" ]; then
@@ -3072,7 +2985,7 @@ EOF
         fi
     }
 
-    # 18.4 report_headline
+    # 18.5 report_headline:
     # Section 1: the numbers that fit on one screen.
     report_headline() {
         if [ "$HAVE_SM_LOG" = "no" ]; then
@@ -3090,7 +3003,7 @@ EOF
         kv 'Longest silent gap' "$(fmt_secs "$LONGEST_GAP")${LONGEST_GAP_NOTE:+ ($LONGEST_GAP_NOTE)}"
     }
 
-    # 18.5 report_getting_ready
+    # 18.6 report_getting_ready:
     # Section 2: the Getting Ready timeline and checklist.
     report_getting_ready() {
         sect 2 "GETTING READY DIAGNOSIS"
@@ -3106,7 +3019,7 @@ EOF
         fi
     }
 
-    # 18.6 report_step_timings
+    # 18.7 report_step_timings:
     # Section 3: every step, longest first.
     report_step_timings() {
         sect 3 "STEP TIMINGS (longest first)"
@@ -3118,7 +3031,7 @@ EOF
           }'
     }
 
-    # 18.7 report_contention
+    # 18.8 report_contention:
     # Section 4: what else was running during enrollment.
     report_contention() {
         sect 4 "ENROLLMENT CONTENTION"
@@ -3135,7 +3048,7 @@ EOF
         kv 'quickadd installs' "$QUICKADD_COUNT"
     }
 
-    # 18.8 report_user_data
+    # 18.9 report_user_data:
     # Section 5: what the tech entered and what the actions did.
     report_user_data() {
         sect 5 "USER DATA"
@@ -3151,7 +3064,7 @@ EOF
         [ -n "$FAILED_ACTION_DETAIL" ] && kv 'Why it failed' "$FAILED_ACTION_DETAIL"
     }
 
-    # 18.9 report_versions
+    # 18.10 report_versions:
     # Section 6: versions, so a bug can be tied to a build.
     report_versions() {
         sect 6 "SOFTWARE AND VERSIONS"
@@ -3162,7 +3075,7 @@ EOF
         kv 'Jamf Connect Login' "$JC_LOGIN_VERSION"
     }
 
-    # 18.10 report_filevault
+    # 18.11 report_filevault:
     # Section 7: FileVault, recovery keys, tokens, volume owners.
     report_filevault() {
         sect 7 "FILEVAULT AND TOKENS"
@@ -3184,7 +3097,7 @@ EOF
         [ -n "$LAPS_WITH_TOKEN" ] && kv 'LAPS with a token' "$LAPS_WITH_TOKEN"
     }
 
-    # 18.11 report_login_window
+    # 18.12 report_login_window:
     # Section 8: login window and the FileVault bypass verdict.
     report_login_window() {
         sect 8 "LOGIN WINDOW"
@@ -3194,7 +3107,7 @@ EOF
         kv 'FV bypass blocked' "$FV_BYPASS_BLOCKED"
     }
 
-    # 18.12 report_flags
+    # 18.13 report_flags:
     # Section 9: flags and data quality.
     report_flags() {
         sect 9 "FLAGS AND DATA QUALITY"
@@ -3217,7 +3130,7 @@ EOF
         fi
     }
 
-    # 18.13 report_mdm
+    # 18.14 report_mdm:
     # Section 10: MDM health.
     report_mdm() {
         sect 10 "MDM HEALTH"
@@ -3229,7 +3142,7 @@ EOF
         kv 'Crash reports' "${CRASH_REPORTS:-0} in the run window"
     }
 
-    # 18.14 report_appendices
+    # 18.15 report_appendices:
     # Appendices: the raw output the verdicts rest on.
     report_appendices() {
         local ac_lines
@@ -3251,7 +3164,7 @@ EOF
         fi
     }
 
-    # 18.15 report_footer
+    # 18.16 report_footer:
     # Where to look next.
     report_footer() {
         printf '\n%s\n' "$RULE_LINE"
@@ -3260,7 +3173,7 @@ EOF
         printf '===============================================================\n'
     }
 
-    # 18.16 write_summary
+    # 18.17 write_summary:
     # Enrollment Details.txt, in the order a reader works through it.
     write_summary() {
         report_header
@@ -3358,7 +3271,7 @@ fi
     [ -n "$SM_RUNAT_MISMATCH" ] && add_check OTHER "WARN" "Setup Manager ran at the wrong time" \
         "$SM_RUNAT_MISMATCH" "Check Auto-Advance and that one Setup Assistant screen is left on." "logs/Setup Manager.log, search \"runAt\""
 
-    # 18.17 check_hint
+    # 18.18 check_hint:
     # The file to open for each Getting Ready check.
     check_hint() {
         case "$1" in
@@ -3379,7 +3292,7 @@ fi
         esac
     }
 
-    # 18.18 first_sentences
+    # 18.19 first_sentences:
     # First one or two sentences of a longer explanation. Empty in, empty
     #      out: without this guard the sed below turns nothing into a bare ".".
     first_sentences() {
@@ -3387,7 +3300,7 @@ fi
         printf '%s' "$1" | awk -F'\\. ' '{ s = $1; if (NF > 1 && length(s ". " $2) <= 220) s = s ". " $2; print s }' | sed 's/\.*$/./'
     }
 
-    # 18.19 pointer_note
+    # 18.20 pointer_note:
     # A log pointer next to a log that was left out of the bundle (parameter 6
     #        false) says so. Only logs/ depends on parameter 6; unified-logs/ and network/ do not.
     pointer_note() {
@@ -3398,11 +3311,11 @@ fi
         fi
     }
 
-    # 18.20 label_line
+    # 18.21 label_line:
     # One labelled line: label in a 16-column gutter, text wrapped under it.
     label_line() { printf '%s\n' "$2" | wrap 18 0 | awk -v l="$1" 'NR == 1 { printf "  %-16s%s\n", l, substr($0, 19); next } { print }'; }
 
-    # 18.21 all_problems
+    # 18.22 all_problems:
     # All problems, FAIL first, as status|item|why|fix|check.
     all_problems() {
         local want phase st item why fix chk
@@ -3420,7 +3333,7 @@ EOF
         done
     }
 
-    # 18.22 build_facts
+    # 18.23 build_facts:
     # Facts both reports need, worked out once before they are written:
     #        the problem list, its counts, and the Getting Ready target wording.
     build_facts() {
@@ -3442,7 +3355,7 @@ EOF
         [ "$GETTING_READY_TARGET" = "180" ] || TGT_SRC="set by Jamf parameter 5"
     }
 
-    # 18.23 timeline_rows
+    # 18.24 timeline_rows:
     # One line per step for the report timeline: zulu|what|seconds.
     timeline_rows() {
         if [ -n "$GR_SECS" ]; then
@@ -3467,7 +3380,7 @@ EOF
 
     # Enrollment Summary.txt: verdict, problems, timeline, the Mac now, the files.
 
-    # 18.24 summary_verdict
+    # 18.25 summary_verdict:
     # Section 1: the one-screen verdict.
     summary_verdict() {
         local main
@@ -3493,7 +3406,7 @@ EOF
         fi
     }
 
-    # 18.25 summary_problems
+    # 18.26 summary_problems:
     # Section 2: every problem, with why, fix and what to open.
     summary_problems() {
         local st item why fix chk
@@ -3514,7 +3427,7 @@ EOF
         fi
     }
 
-    # 18.26 summary_timeline
+    # 18.27 summary_timeline:
     # Section 3: the run as a timeline.
     summary_timeline() {
         local w what secs
@@ -3533,7 +3446,7 @@ EOF
         fi
     }
 
-    # 18.27 summary_mac_now
+    # 18.28 summary_mac_now:
     # Section 4: the state of the Mac at collection time.
     summary_mac_now() {
         local u uid adm hid st blocked laps acc
@@ -3567,7 +3480,7 @@ EOF
         } | wrap 2 4
     }
 
-    # 18.28 summary_files
+    # 18.29 summary_files:
     # Section 5: what is in the bundle and what each part is for.
     summary_files() {
         sect 5 "FILES"
@@ -3582,7 +3495,7 @@ EOF
         return 0
     }
 
-    # 18.29 write_summary_file
+    # 18.30 write_summary_file:
     # Enrollment Summary.txt: the file to open first.
     write_summary_file() {
         local main w what secs acc
@@ -3614,10 +3527,10 @@ EOF
     logI "Enrollment Summary.txt is written and printed once the bundle is organized, below."
 }
 
-# =========================================================================
+# ============================================================================
 # 19. WRITE CSV ROW
-# =========================================================================
-# 19.0 section_19
+# ============================================================================
+# 19.1 section_19: run section 19 (write csv row).
 section_19() {
 
     hdr "LEDGER"
@@ -3664,12 +3577,10 @@ section_19() {
     fi
 }
 
-# =========================================================================
+# ============================================================================
 # 20. BUILD THE ZIP BUNDLE FOR THIS RUN
-#
-#    Sets: BUNDLE_DIR, ZIP_PATH
-# =========================================================================
-# 20.1 bundle_copy_logs
+# ============================================================================
+# 20.1 bundle_copy_logs: Sets: BUNDLE_DIR, ZIP_PATH
 # Copy the logs in.
 bundle_copy_logs() {
     local src
@@ -3685,9 +3596,10 @@ bundle_copy_logs() {
     fi
 }
 
-# 20.2 bundle_sort_folders
-# Sort the unified log slices and the network snapshot into folders.
+# 20.2 bundle_sort_folders: Sort the unified log slices and the network snapshot into folders.
 bundle_sort_folders() {
+    # 20.3 move_into: move the named files into a folder inside the bundle. Args: folder name, file
+    #     names.
     move_into() {
         local dir="$1" f
         shift
@@ -3700,12 +3612,11 @@ bundle_sort_folders() {
     move_into network wifi.log link.log necp.log "$NET_SNAPSHOT_NAME"
 }
 
-# 20.3 bundle_add_context
-# Context a reader needs next to the logs: crash reports from the
-#      enrollment processes inside the run window, since a crash is one
-#      of the few things that produces a silent gap; the Setup Manager
-#      and login-window managed preferences, so what was configured can
-#      be read beside what happened; and any recon leftovers.
+# 20.4 bundle_add_context: Context a reader needs next to the logs: crash reports from the
+# enrollment processes inside the run window, since a crash is one
+# of the few things that produces a silent gap; the Setup Manager
+# and login-window managed preferences, so what was configured can
+# be read beside what happened; and any recon leftovers.
 bundle_add_context() {
     local cr pl out
     if is_root; then
@@ -3734,10 +3645,9 @@ EOF
     bundle_add_log_exports
 }
 
-# 20.4 bundle_add_log_exports
-# Log-window exports, under the same parameter 6 gate as logs/ because
-#      they hold the same content. An export over the size cap is named in
-#      the report rather than copied.
+# 20.5 bundle_add_log_exports: Log-window exports, under the same parameter 6 gate as logs/ because
+# they hold the same content. An export over the size cap is named in
+# the report rather than copied.
 bundle_add_log_exports() {
     local e_path e_epoch e_kb e_when cap_kb
     [ "$ARCHIVE_LOGS" = "true" ] || return 0
@@ -3761,9 +3671,8 @@ EOF
     return 0
 }
 
-# 20.5 bundle_redact
-# Remove signed download tokens from copied text, and phone numbers from
-#      the managed preferences copies.
+# 20.6 bundle_redact: Remove signed download tokens from copied text, and phone numbers from
+# the managed preferences copies.
 bundle_redact() {
     find "$BUNDLE_DIR" -type f \( -name '*.log' -o -name '*.txt' \) \
         -exec sed -i '' -E 's#(https?://[^[:space:]"<>?]+)\?[^[:space:]"<>]*#\1?[query removed]#g' {} + 2>/dev/null
@@ -3771,8 +3680,8 @@ bundle_redact() {
         -exec sed -i '' -E 's/[0-9]{3}-[0-9]{3}-[0-9]{4}/[phone removed]/g' {} + 2>/dev/null
 }
 
-# 20.6 bundle_write_summary_file
-# Drop empty files and folders, then write and print Enrollment Summary.txt.
+# 20.7 bundle_write_summary_file: Drop empty files and folders, then write and print Enrollment
+#     Summary.txt.
 bundle_write_summary_file() {
     find "$BUNDLE_DIR" -type f -size 0 -delete 2>/dev/null
     find "$BUNDLE_DIR" -mindepth 1 -type d -empty -delete 2>/dev/null
@@ -3785,8 +3694,7 @@ bundle_write_summary_file() {
     fi
 }
 
-# 20.7 bundle_zip
-# Zip it.
+# 20.8 bundle_zip: Zip it.
 bundle_zip() {
     local zip_name zip_size
     zip_name="${ZIP_PREFIX}-${RUN_LABEL}-$(date '+%Y%m%d-%H%M%S').zip"
@@ -3803,10 +3711,10 @@ bundle_zip() {
     fi
 }
 
-# 20.0 section_20
+# 20.9 section_20: run section 20 (build the zip bundle for this run).
 # One bundle folder, filled step by step, then zipped. Preflight created
-#      the staging directory, which already holds the ledger and
-#      Enrollment Details.txt.
+# the staging directory, which already holds the ledger and
+# Enrollment Details.txt.
 section_20() {
     local tmp_csv
     hdr "ZIP BUNDLE"
@@ -3832,7 +3740,7 @@ section_20() {
         write_summary_file
     fi
 
-    # 20.8 A failed zip leaves the ledger only in the staging directory, which
+    # A failed zip leaves the ledger only in the staging directory, which
     #      the exit trap removes, so save it beside the Desktop instead.
     if [ -z "$ZIP_PATH" ] && [ -f "$CSV_PATH" ]; then
         tmp_csv="${STAGE_DIR}/${CSV_NAME}.loose"
@@ -3845,14 +3753,14 @@ section_20() {
     fi
 }
 
-# =========================================================================
-# 21. HAND OWNERSHIP TO THE LOGGED-IN USER
-# =========================================================================
 
-# =========================================================================
+# ============================================================================
+# 21. HAND OWNERSHIP TO THE LOGGED-IN USER
+# ============================================================================
+# ============================================================================
 # 22. COMPARISON OF ALL RUNS
-# =========================================================================
-# 22.0 section_22
+# ============================================================================
+# 22.1 section_22: run section 22 (comparison of all runs).
 section_22() {
 
     if [ "$SHOW_COMPARISON" = "true" ] && [ -f "$CSV_PATH" ]; then
@@ -3871,10 +3779,10 @@ section_22() {
     fi
 }
 
-# =========================================================================
+# ============================================================================
 # 23. COMPLETION DIALOG
-# =========================================================================
-# 23.0 section_23
+# ============================================================================
+# 23.1 section_23: run section 23 (completion dialog).
 section_23() {
 
     hdr "NOTIFICATION"
@@ -3888,7 +3796,7 @@ section_23() {
         msg="$(build_notify_message)"
         shown=""
 
-        # 23.1 jamfHelper first.
+        # jamfHelper first.
         if [ -n "$uid" ] && [ -x "$JAMFHELPER_BIN" ]; then
             launchctl asuser "$uid" "$JAMFHELPER_BIN" \
                 -windowType hud \
@@ -3899,7 +3807,7 @@ section_23() {
                 -button1 "OK" \
                 -timeout "$NOTIFY_TIMEOUT" >/dev/null 2>&1 &
             shown="jamfHelper"
-        # 23.2 osascript backup.
+        # osascript backup.
         elif [ -n "$uid" ]; then
             # Text goes in as arguments, never into the AppleScript source, so
             # nothing in it can run as code.
@@ -3918,9 +3826,7 @@ section_23() {
     fi
 }
 
-# =========================================================================
 # RUN ORDER. Sections run in numeric order.
-# =========================================================================
 section_05
 section_06
 section_07
@@ -3940,10 +3846,10 @@ section_20
 section_22
 section_23
 
-# =========================================================================
-# 24. EXIT
-# =========================================================================
 
+# ============================================================================
+# 24. EXIT
+# ============================================================================
 printf '\n'
 if [ -n "$ZIP_PATH" ]; then
     logI "Bundle:  $ZIP_PATH"
